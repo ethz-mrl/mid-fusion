@@ -49,17 +49,51 @@ inline float4 raycast(const Volume<SDF>& volume, const uint2 pos,
     float3 position = origin + direction * t;
     float f_t = volume.interp(position, select_depth);
     float f_tt = 0;
+    const float inverseVoxelSize = volume._resol / volume._size;
+    const VoxelBlock<SDF>* cached_block = NULL;
+    const auto init_val = volume._map_index.init_val();
     if (f_t > 0) { // ups, if we were already in it, then don't render anything here
       for (; t < tfar; t += stepsize) {
-        Volume<SDF>::compute_type data = volume.get(position);
-        if(data.y < 0){
+        const int sx = static_cast<int>(position.x * inverseVoxelSize);
+        const int sy = static_cast<int>(position.y * inverseVoxelSize);
+        const int sz = static_cast<int>(position.z * inverseVoxelSize);
+        const VoxelBlock<SDF>* blk = cached_block;
+        if (blk != NULL) {
+          const int3 bc = blk->coordinates();
+          if (static_cast<unsigned int>(sx - bc.x) >= VoxelBlock<SDF>::side ||
+              static_cast<unsigned int>(sy - bc.y) >= VoxelBlock<SDF>::side ||
+              static_cast<unsigned int>(sz - bc.z) >= VoxelBlock<SDF>::side) {
+            blk = NULL;
+          }
+        }
+        if (blk == NULL) {
+          blk = volume._map_index.fetch(sx, sy, sz);
+          if (blk != NULL) {
+            cached_block = blk;
+          }
+        }
+        float data_x;
+        float data_y;
+        if (blk != NULL) {
+          const int3 bc = blk->coordinates();
+          const int idx = (sx - bc.x)
+              + (sy - bc.y) * static_cast<int>(VoxelBlock<SDF>::side)
+              + (sz - bc.z) * static_cast<int>(VoxelBlock<SDF>::sideSq);
+          const auto& raw = blk->getBlockRawPtr()[idx];
+          data_x = raw.x;
+          data_y = raw.y;
+        } else {
+          data_x = init_val.x;
+          data_y = init_val.y;
+        }
+        if(data_y < 0){
           stepsize = largestep;
           position += stepsize*direction;
           continue;
         }
-        f_tt = data.x;
+        f_tt = data_x;
         if(f_tt <= 0.1 && f_tt >= -0.5f){
-          f_tt = volume.interp(position, select_depth);
+          f_tt = volume.interp(position, select_depth, blk);
         }
         if (f_tt < 0)                  // got it, jump out of inner loop
           break;
@@ -111,17 +145,51 @@ inline float4 raycast(const Volume<SDF>& volume, const float3 origin,
     float3 position = origin + direction * t;
     float f_t = volume.interp(position, select_depth);
     float f_tt = 0;
+    const float inverseVoxelSize = volume._resol / volume._size;
+    const VoxelBlock<SDF>* cached_block = NULL;
+    const auto init_val = volume._map_index.init_val();
     if (f_t > 0) { // ups, if we were already in it, then don't render anything here
       for (; t < tfar; t += stepsize) {
-        Volume<SDF>::compute_type data = volume.get(position);
-        if(data.y < 0){
+        const int sx = static_cast<int>(position.x * inverseVoxelSize);
+        const int sy = static_cast<int>(position.y * inverseVoxelSize);
+        const int sz = static_cast<int>(position.z * inverseVoxelSize);
+        const VoxelBlock<SDF>* blk = cached_block;
+        if (blk != NULL) {
+          const int3 bc = blk->coordinates();
+          if (static_cast<unsigned int>(sx - bc.x) >= VoxelBlock<SDF>::side ||
+              static_cast<unsigned int>(sy - bc.y) >= VoxelBlock<SDF>::side ||
+              static_cast<unsigned int>(sz - bc.z) >= VoxelBlock<SDF>::side) {
+            blk = NULL;
+          }
+        }
+        if (blk == NULL) {
+          blk = volume._map_index.fetch(sx, sy, sz);
+          if (blk != NULL) {
+            cached_block = blk;
+          }
+        }
+        float data_x;
+        float data_y;
+        if (blk != NULL) {
+          const int3 bc = blk->coordinates();
+          const int idx = (sx - bc.x)
+              + (sy - bc.y) * static_cast<int>(VoxelBlock<SDF>::side)
+              + (sz - bc.z) * static_cast<int>(VoxelBlock<SDF>::sideSq);
+          const auto& raw = blk->getBlockRawPtr()[idx];
+          data_x = raw.x;
+          data_y = raw.y;
+        } else {
+          data_x = init_val.x;
+          data_y = init_val.y;
+        }
+        if(data_y < 0){
           stepsize = largestep;
           position += stepsize*direction;
           continue;
         }
-        f_tt = data.x;
+        f_tt = data_x;
         if(f_tt <= 0.1 && f_tt >= -0.5f){
-          f_tt = volume.interp(position, select_depth);
+          f_tt = volume.interp(position, select_depth, blk);
         }
         if (f_tt < 0)                  // got it, jump out of inner loop
           break;

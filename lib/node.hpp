@@ -131,6 +131,7 @@ class VoxelBlock: public Node<T> {
     bool active() const { return active_; }
 
     stored_type * getBlockRawPtr(){ return voxel_block_; }
+    const stored_type * getBlockRawPtr() const { return voxel_block_; }
     static constexpr int size(){ return sizeof(VoxelBlock<T>); }
 
   private:

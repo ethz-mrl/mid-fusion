@@ -101,6 +101,16 @@ class VolumeTemplate<FieldType, DynamicStorage, Indexer> {
     }
 
     template <typename FieldSelector>
+    float interp(const float3 & pos, FieldSelector select,
+        const VoxelBlock<FieldType>* cached) const {
+      const float inverseVoxelSize = _resol / _size;
+      const float3 scaled_pos = make_float3((pos.x * inverseVoxelSize),
+          (pos.y * inverseVoxelSize),
+          (pos.z * inverseVoxelSize));
+      return _map_index.interp(scaled_pos, select, cached);
+    }
+
+    template <typename FieldSelector>
     float3 grad(const float3 & pos, FieldSelector select) const {
 
       const float inverseVoxelSize = _resol / _size;
