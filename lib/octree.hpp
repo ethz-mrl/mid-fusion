@@ -154,6 +154,10 @@ public:
   template <typename FieldSelect>
   float interp(const float3 pos, FieldSelect f) const;
 
+  template <typename FieldSelect>
+  float interp(const float3 pos, FieldSelect f,
+      const VoxelBlock<T>* cached) const;
+
   /*! \brief Compute the gradient at voxel position  (x,y,z)
    * \param pos three-dimensional coordinates in which each component belongs 
    * to the interval [0, size]
@@ -479,23 +483,34 @@ inline Node<T> * Octree<T>::fetch_octant(const int x, const int y,
 template <typename T>
 template <typename FieldSelector>
 float Octree<T>::interp(float3 pos, FieldSelector select) const {
+  return interp(pos, select, NULL);
+}
+
+template <typename T>
+template <typename FieldSelector>
+float Octree<T>::interp(float3 pos, FieldSelector select,
+    const VoxelBlock<T>* cached) const {
   
   const int3 base = make_int3(floorf(pos));
   const float3 factor = fracf(pos);
   const int3 lower = max(base, make_int3(0));
 
   float points[8];
-  gather_points(*this, lower, select, points);
+  gather_points(*this, lower, select, points, cached);
 
-  return (((points[0] * (1 - factor.x)
-          + points[1] * factor.x) * (1 - factor.y)
-          + (points[2] * (1 - factor.x)
+  const float omx = 1.f - factor.x;
+  const float omy = 1.f - factor.y;
+  const float omz = 1.f - factor.z;
+
+  return (((points[0] * omx
+          + points[1] * factor.x) * omy
+          + (points[2] * omx
           + points[3] * factor.x) * factor.y)
-          * (1 - factor.z)
-          + ((points[4] * (1 - factor.x)
+          * omz
+          + ((points[4] * omx
           + points[5] * factor.x)
-          * (1 - factor.y)
-          + (points[6] * (1 - factor.x)
+          * omy
+          + (points[6] * omx
           + points[7] * factor.x)
           * factor.y) * factor.z);
 }
@@ -503,176 +518,206 @@ float Octree<T>::interp(float3 pos, FieldSelector select) const {
 
 template <typename T>
 float3 Octree<T>::grad(const float3 pos) const {
-
-   int3 base = make_int3(floorf(pos));
-   float3 factor = fracf(pos);
-   int3 lower_lower = max(base - make_int3(1), make_int3(0));
-   int3 lower_upper = max(base, make_int3(0));
-   int3 upper_lower = min(base + make_int3(1),
-      make_int3(size_) - make_int3(1));
-   int3 upper_upper = min(base + make_int3(2),
-      make_int3(size_) - make_int3(1));
-   int3 & lower = lower_upper;
-   int3 & upper = upper_lower;
-
-  float3 gradient;
-
-  VoxelBlock<T> * n = fetch(base.x, base.y, base.z);
-  gradient.x = (((get(upper_lower.x, lower.y, lower.z, n).x
-          - get(lower_lower.x, lower.y, lower.z, n).x) * (1 - factor.x)
-        + (get(upper_upper.x, lower.y, lower.z, n).x
-          - get(lower_upper.x, lower.y, lower.z, n).x) * factor.x)
-      * (1 - factor.y)
-      + ((get(upper_lower.x, upper.y, lower.z, n).x
-          - get(lower_lower.x, upper.y, lower.z, n).x) * (1 - factor.x)
-        + (get(upper_upper.x, upper.y, lower.z, n).x
-          - get(lower_upper.x, upper.y, lower.z, n).x)
-        * factor.x) * factor.y) * (1 - factor.z)
-    + (((get(upper_lower.x, lower.y, upper.z, n).x
-            - get(lower_lower.x, lower.y, upper.z, n).x) * (1 - factor.x)
-          + (get(upper_upper.x, lower.y, upper.z, n).x
-            - get(lower_upper.x, lower.y, upper.z, n).x)
-          * factor.x) * (1 - factor.y)
-        + ((get(upper_lower.x, upper.y, upper.z, n).x
-            - get(lower_lower.x, upper.y, upper.z, n).x)
-          * (1 - factor.x)
-          + (get(upper_upper.x, upper.y, upper.z, n).x
-            - get(lower_upper.x, upper.y, upper.z, n).x)
-          * factor.x) * factor.y) * factor.z;
-
-  gradient.y = (((get(lower.x, upper_lower.y, lower.z, n).x
-          - get(lower.x, lower_lower.y, lower.z, n).x) * (1 - factor.x)
-        + (get(upper.x, upper_lower.y, lower.z, n).x
-          - get(upper.x, lower_lower.y, lower.z, n).x) * factor.x)
-      * (1 - factor.y)
-      + ((get(lower.x, upper_upper.y, lower.z, n).x
-          - get(lower.x, lower_upper.y, lower.z, n).x) * (1 - factor.x)
-        + (get(upper.x, upper_upper.y, lower.z, n).x
-          - get(upper.x, lower_upper.y, lower.z, n).x)
-        * factor.x) * factor.y) * (1 - factor.z)
-    + (((get(lower.x, upper_lower.y, upper.z, n).x
-            - get(lower.x, lower_lower.y, upper.z, n).x) * (1 - factor.x)
-          + (get(upper.x, upper_lower.y, upper.z, n).x
-            - get(upper.x, lower_lower.y, upper.z, n).x)
-          * factor.x) * (1 - factor.y)
-        + ((get(lower.x, upper_upper.y, upper.z, n).x
-            - get(lower.x, lower_upper.y, upper.z, n).x)
-          * (1 - factor.x)
-          + (get(upper.x, upper_upper.y, upper.z, n).x
-            - get(upper.x, lower_upper.y, upper.z, n).x)
-          * factor.x) * factor.y) * factor.z;
-
-  gradient.z = (((get(lower.x, lower.y, upper_lower.z, n).x
-          - get(lower.x, lower.y, lower_lower.z, n).x) * (1 - factor.x)
-        + (get(upper.x, lower.y, upper_lower.z, n).x
-          - get(upper.x, lower.y, lower_lower.z, n).x) * factor.x)
-      * (1 - factor.y)
-      + ((get(lower.x, upper.y, upper_lower.z, n).x
-          - get(lower.x, upper.y, lower_lower.z, n).x) * (1 - factor.x)
-        + (get(upper.x, upper.y, upper_lower.z, n).x
-          - get(upper.x, upper.y, lower_lower.z, n).x)
-        * factor.x) * factor.y) * (1 - factor.z)
-    + (((get(lower.x, lower.y, upper_upper.z, n).x
-            - get(lower.x, lower.y, lower_upper.z, n).x) * (1 - factor.x)
-          + (get(upper.x, lower.y, upper_upper.z, n).x
-            - get(upper.x, lower.y, lower_upper.z, n).x)
-          * factor.x) * (1 - factor.y)
-        + ((get(lower.x, upper.y, upper_upper.z, n).x
-            - get(lower.x, upper.y, lower_upper.z, n).x)
-          * (1 - factor.x)
-          + (get(upper.x, upper.y, upper_upper.z, n).x
-            - get(upper.x, upper.y, lower_upper.z, n).x)
-          * factor.x) * factor.y) * factor.z;
-
-  return gradient
-    * make_float3(dim_ / size_, dim_ / size_, dim_ / size_)
-    * (0.5f);
-
+  return grad(pos, [](const compute_type& val) { return val.x; });
 }
 
 template <typename T>
 template <typename FieldSelector>
 float3 Octree<T>::grad(const float3 pos, FieldSelector select) const {
 
-   int3 base = make_int3(floorf(pos));
-   float3 factor = fracf(pos);
-   int3 lower_lower = max(base - make_int3(1), make_int3(0));
-   int3 lower_upper = max(base, make_int3(0));
-   int3 upper_lower = min(base + make_int3(1),
+  const int3 base = make_int3(floorf(pos));
+  const float3 factor = fracf(pos);
+  const int3 lower_lower = max(base - make_int3(1), make_int3(0));
+  const int3 lower_upper = max(base, make_int3(0));
+  const int3 upper_lower = min(base + make_int3(1),
       make_int3(size_) - make_int3(1));
-   int3 upper_upper = min(base + make_int3(2),
+  const int3 upper_upper = min(base + make_int3(2),
       make_int3(size_) - make_int3(1));
-   int3 & lower = lower_upper;
-   int3 & upper = upper_lower;
+  const int3& lower = lower_upper;
+  const int3& upper = upper_lower;
+
+  using val_t = decltype(select(init_val()));
+  val_t u[32];
+
+  VoxelBlock<T>* n = fetch(base.x, base.y, base.z);
+  constexpr int side = static_cast<int>(VoxelBlock<T>::side);
+  constexpr int sideSq = static_cast<int>(VoxelBlock<T>::sideSq);
+  constexpr int block_shift = log2_const(BLOCK_SIDE);
+
+  const bool ordered =
+      lower_lower.x <= lower.x && lower.x <= upper.x && upper.x <= upper_upper.x &&
+      lower_lower.y <= lower.y && lower.y <= upper.y && upper.y <= upper_upper.y &&
+      lower_lower.z <= lower.z && lower.z <= upper.z && upper.z <= upper_upper.z;
+
+  bool filled = false;
+  if (ordered) {
+    // Fast path 1: inner 2x2x2 cube [lower, upper]^3 lies within block `n`
+    // (~67% of voxels: local coords in [0..6]). Every face cap then lies
+    // entirely in either `n` itself or a single face-adjacent block.
+    if (n != NULL) {
+      const int3 bc = n->coordinates();
+      if (lower.x >= bc.x && upper.x < bc.x + side &&
+          lower.y >= bc.y && upper.y < bc.y + side &&
+          lower.z >= bc.z && upper.z < bc.z + side) {
+        const stored_type* raw = n->getBlockRawPtr();
+        const int x0 = lower.x - bc.x;
+        const int x1 = upper.x - bc.x;
+        const int y0 = (lower.y - bc.y) * side;
+        const int y1 = (upper.y - bc.y) * side;
+        const int z0 = (lower.z - bc.z) * sideSq;
+        const int z1 = (upper.z - bc.z) * sideSq;
+        const val_t init_selected = select(init_val());
+        auto at = [&select](const VoxelBlock<T>* blk, const stored_type* ptr, int idx) -> val_t {
+          return select(blk->translate(ptr[idx]));
+        };
+        auto fill_quad = [&](int dst, const VoxelBlock<T>* blk,
+                             int a0, int a1, int b0, int b1, int fixed) {
+          if (!blk) {
+            u[dst] = u[dst + 1] = u[dst + 2] = u[dst + 3] = init_selected;
+            return;
+          }
+          const stored_type* r = blk->getBlockRawPtr();
+          u[dst]     = at(blk, r, fixed + a0 + b0);
+          u[dst + 1] = at(blk, r, fixed + a1 + b0);
+          u[dst + 2] = at(blk, r, fixed + a0 + b1);
+          u[dst + 3] = at(blk, r, fixed + a1 + b1);
+        };
+
+        u[0] = at(n, raw, x0 + y0 + z0); u[1] = at(n, raw, x1 + y0 + z0);
+        u[2] = at(n, raw, x0 + y1 + z0); u[3] = at(n, raw, x1 + y1 + z0);
+        u[4] = at(n, raw, x0 + y0 + z1); u[5] = at(n, raw, x1 + y0 + z1);
+        u[6] = at(n, raw, x0 + y1 + z1); u[7] = at(n, raw, x1 + y1 + z1);
+
+        const VoxelBlock<T>* bxm = (lower_lower.x >= bc.x) ? n : fetch(lower_lower.x, lower.y, lower.z);
+        const VoxelBlock<T>* bxp = (upper_upper.x < bc.x + side) ? n : fetch(upper_upper.x, lower.y, lower.z);
+        const VoxelBlock<T>* bym = (lower_lower.y >= bc.y) ? n : fetch(lower.x, lower_lower.y, lower.z);
+        const VoxelBlock<T>* byp = (upper_upper.y < bc.y + side) ? n : fetch(lower.x, upper_upper.y, lower.z);
+        const VoxelBlock<T>* bzm = (lower_lower.z >= bc.z) ? n : fetch(lower.x, lower.y, lower_lower.z);
+        const VoxelBlock<T>* bzp = (upper_upper.z < bc.z + side) ? n : fetch(lower.x, lower.y, upper_upper.z);
+
+        fill_quad(8,  bxm, y0, y1, z0, z1, bxm ? (lower_lower.x - bxm->coordinates().x) : 0);
+        fill_quad(12, bxp, y0, y1, z0, z1, bxp ? (upper_upper.x - bxp->coordinates().x) : 0);
+        fill_quad(16, bym, x0, x1, z0, z1, bym ? (lower_lower.y - bym->coordinates().y) * side : 0);
+        fill_quad(20, byp, x0, x1, z0, z1, byp ? (upper_upper.y - byp->coordinates().y) * side : 0);
+        fill_quad(24, bzm, x0, x1, y0, y1, bzm ? (lower_lower.z - bzm->coordinates().z) * sideSq : 0);
+        fill_quad(28, bzp, x0, x1, y0, y1, bzp ? (upper_upper.z - bzp->coordinates().z) * sideSq : 0);
+        filled = true;
+      }
+    }
+
+    // Fast path 2: inner cube crosses a block boundary (local == 7 on >=1 axis)
+    // or `n` is unallocated. blockSide >= 4 guarantees at most 2 blocks per axis.
+    if (!filled) {
+      const int bx0 = lower_lower.x >> block_shift;
+      const int by0 = lower_lower.y >> block_shift;
+      const int bz0 = lower_lower.z >> block_shift;
+      const unsigned int dx_blk = static_cast<unsigned int>((upper_upper.x >> block_shift) - bx0);
+      const unsigned int dy_blk = static_cast<unsigned int>((upper_upper.y >> block_shift) - by0);
+      const unsigned int dz_blk = static_cast<unsigned int>((upper_upper.z >> block_shift) - bz0);
+      if (dx_blk <= 1u && dy_blk <= 1u && dz_blk <= 1u) {
+        const VoxelBlock<T>* blocks[8] = {NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL};
+        unsigned char fetched_mask = 0;
+        const unsigned int bslot_x = static_cast<unsigned int>((base.x >> block_shift) - bx0);
+        const unsigned int bslot_y = static_cast<unsigned int>((base.y >> block_shift) - by0);
+        const unsigned int bslot_z = static_cast<unsigned int>((base.z >> block_shift) - bz0);
+        if (bslot_x <= 1u && bslot_y <= 1u && bslot_z <= 1u) {
+          const unsigned int s = bslot_x | (bslot_y << 1) | (bslot_z << 2);
+          blocks[s] = n;
+          fetched_mask = static_cast<unsigned char>(1u << s);
+        }
+        const int3 pts[32] = {
+          {lower.x, lower.y, lower.z}, {upper.x, lower.y, lower.z},
+          {lower.x, upper.y, lower.z}, {upper.x, upper.y, lower.z},
+          {lower.x, lower.y, upper.z}, {upper.x, lower.y, upper.z},
+          {lower.x, upper.y, upper.z}, {upper.x, upper.y, upper.z},
+          {lower_lower.x, lower.y, lower.z}, {lower_lower.x, upper.y, lower.z},
+          {lower_lower.x, lower.y, upper.z}, {lower_lower.x, upper.y, upper.z},
+          {upper_upper.x, lower.y, lower.z}, {upper_upper.x, upper.y, lower.z},
+          {upper_upper.x, lower.y, upper.z}, {upper_upper.x, upper.y, upper.z},
+          {lower.x, lower_lower.y, lower.z}, {upper.x, lower_lower.y, lower.z},
+          {lower.x, lower_lower.y, upper.z}, {upper.x, lower_lower.y, upper.z},
+          {lower.x, upper_upper.y, lower.z}, {upper.x, upper_upper.y, lower.z},
+          {lower.x, upper_upper.y, upper.z}, {upper.x, upper_upper.y, upper.z},
+          {lower.x, lower.y, lower_lower.z}, {upper.x, lower.y, lower_lower.z},
+          {lower.x, upper.y, lower_lower.z}, {upper.x, upper.y, lower_lower.z},
+          {lower.x, lower.y, upper_upper.z}, {upper.x, lower.y, upper_upper.z},
+          {lower.x, upper.y, upper_upper.z}, {upper.x, upper.y, upper_upper.z}
+        };
+        const val_t init_selected = select(init_val());
+        for (int i = 0; i < 32; ++i) {
+          const int x = pts[i].x;
+          const int y = pts[i].y;
+          const int z = pts[i].z;
+          const unsigned int s =
+              static_cast<unsigned int>((x >> block_shift) - bx0) |
+              (static_cast<unsigned int>((y >> block_shift) - by0) << 1) |
+              (static_cast<unsigned int>((z >> block_shift) - bz0) << 2);
+          const unsigned char bit = static_cast<unsigned char>(1u << s);
+          if (!(fetched_mask & bit)) {
+            blocks[s] = fetch(x, y, z);
+            fetched_mask |= bit;
+          }
+          const VoxelBlock<T>* blk = blocks[s];
+          if (!blk) {
+            u[i] = init_selected;
+          } else {
+            const int3 bc = blk->coordinates();
+            const int lx = x - bc.x;
+            const int ly = y - bc.y;
+            const int lz = z - bc.z;
+            u[i] = select(blk->translate(
+                blk->getBlockRawPtr()[lx + ly * side + lz * sideSq]));
+          }
+        }
+        filled = true;
+      }
+    }
+  }
+
+  if (!filled) {
+    // Fallback for out-of-range coordinates outside [0, size).
+    const int3 pts[32] = {
+      {lower.x, lower.y, lower.z}, {upper.x, lower.y, lower.z},
+      {lower.x, upper.y, lower.z}, {upper.x, upper.y, lower.z},
+      {lower.x, lower.y, upper.z}, {upper.x, lower.y, upper.z},
+      {lower.x, upper.y, upper.z}, {upper.x, upper.y, upper.z},
+      {lower_lower.x, lower.y, lower.z}, {lower_lower.x, upper.y, lower.z},
+      {lower_lower.x, lower.y, upper.z}, {lower_lower.x, upper.y, upper.z},
+      {upper_upper.x, lower.y, lower.z}, {upper_upper.x, upper.y, lower.z},
+      {upper_upper.x, lower.y, upper.z}, {upper_upper.x, upper.y, upper.z},
+      {lower.x, lower_lower.y, lower.z}, {upper.x, lower_lower.y, lower.z},
+      {lower.x, lower_lower.y, upper.z}, {upper.x, lower_lower.y, upper.z},
+      {lower.x, upper_upper.y, lower.z}, {upper.x, upper_upper.y, lower.z},
+      {lower.x, upper_upper.y, upper.z}, {upper.x, upper_upper.y, upper.z},
+      {lower.x, lower.y, lower_lower.z}, {upper.x, lower.y, lower_lower.z},
+      {lower.x, upper.y, lower_lower.z}, {upper.x, upper.y, lower_lower.z},
+      {lower.x, lower.y, upper_upper.z}, {upper.x, lower.y, upper_upper.z},
+      {lower.x, upper.y, upper_upper.z}, {upper.x, upper.y, upper_upper.z}
+    };
+    for (int i = 0; i < 32; ++i) {
+      u[i] = select(get(pts[i].x, pts[i].y, pts[i].z, n));
+    }
+  }
+
+  const float omx = 1.f - factor.x;
+  const float omy = 1.f - factor.y;
+  const float omz = 1.f - factor.z;
 
   float3 gradient;
+  gradient.x = (((u[1] - u[8]) * omx + (u[12] - u[0]) * factor.x) * omy
+      + ((u[3] - u[9]) * omx + (u[13] - u[2]) * factor.x) * factor.y) * omz
+    + (((u[5] - u[10]) * omx + (u[14] - u[4]) * factor.x) * omy
+      + ((u[7] - u[11]) * omx + (u[15] - u[6]) * factor.x) * factor.y) * factor.z;
 
-  VoxelBlock<T> * n = fetch(base.x, base.y, base.z);
-  gradient.x = (((select(get(upper_lower.x, lower.y, lower.z, n))
-          - select(get(lower_lower.x, lower.y, lower.z, n))) * (1 - factor.x)
-        + (select(get(upper_upper.x, lower.y, lower.z, n))
-          - select(get(lower_upper.x, lower.y, lower.z, n))) * factor.x)
-      * (1 - factor.y)
-      + ((select(get(upper_lower.x, upper.y, lower.z, n))
-          - select(get(lower_lower.x, upper.y, lower.z, n))) * (1 - factor.x)
-        + (select(get(upper_upper.x, upper.y, lower.z, n))
-          - select(get(lower_upper.x, upper.y, lower.z, n)))
-        * factor.x) * factor.y) * (1 - factor.z)
-    + (((select(get(upper_lower.x, lower.y, upper.z, n))
-            - select(get(lower_lower.x, lower.y, upper.z, n))) * (1 - factor.x)
-          + (select(get(upper_upper.x, lower.y, upper.z, n))
-            - select(get(lower_upper.x, lower.y, upper.z, n)))
-          * factor.x) * (1 - factor.y)
-        + ((select(get(upper_lower.x, upper.y, upper.z, n))
-            - select(get(lower_lower.x, upper.y, upper.z, n)))
-          * (1 - factor.x)
-          + (select(get(upper_upper.x, upper.y, upper.z, n))
-            - select(get(lower_upper.x, upper.y, upper.z, n)))
-          * factor.x) * factor.y) * factor.z;
+  gradient.y = (((u[2] - u[16]) * omx + (u[3] - u[17]) * factor.x) * omy
+      + ((u[20] - u[0]) * omx + (u[21] - u[1]) * factor.x) * factor.y) * omz
+    + (((u[6] - u[18]) * omx + (u[7] - u[19]) * factor.x) * omy
+      + ((u[22] - u[4]) * omx + (u[23] - u[5]) * factor.x) * factor.y) * factor.z;
 
-  gradient.y = (((select(get(lower.x, upper_lower.y, lower.z, n))
-          - select(get(lower.x, lower_lower.y, lower.z, n))) * (1 - factor.x)
-        + (select(get(upper.x, upper_lower.y, lower.z, n))
-          - select(get(upper.x, lower_lower.y, lower.z, n))) * factor.x)
-      * (1 - factor.y)
-      + ((select(get(lower.x, upper_upper.y, lower.z, n))
-          - select(get(lower.x, lower_upper.y, lower.z, n))) * (1 - factor.x)
-        + (select(get(upper.x, upper_upper.y, lower.z, n))
-          - select(get(upper.x, lower_upper.y, lower.z, n)))
-        * factor.x) * factor.y) * (1 - factor.z)
-    + (((select(get(lower.x, upper_lower.y, upper.z, n))
-            - select(get(lower.x, lower_lower.y, upper.z, n))) * (1 - factor.x)
-          + (select(get(upper.x, upper_lower.y, upper.z, n))
-            - select(get(upper.x, lower_lower.y, upper.z, n)))
-          * factor.x) * (1 - factor.y)
-        + ((select(get(lower.x, upper_upper.y, upper.z, n))
-            - select(get(lower.x, lower_upper.y, upper.z, n)))
-          * (1 - factor.x)
-          + (select(get(upper.x, upper_upper.y, upper.z, n))
-            - select(get(upper.x, lower_upper.y, upper.z, n)))
-          * factor.x) * factor.y) * factor.z;
-
-  gradient.z = (((select(get(lower.x, lower.y, upper_lower.z, n))
-          - select(get(lower.x, lower.y, lower_lower.z, n))) * (1 - factor.x)
-        + (select(get(upper.x, lower.y, upper_lower.z, n))
-          - select(get(upper.x, lower.y, lower_lower.z, n))) * factor.x)
-      * (1 - factor.y)
-      + ((select(get(lower.x, upper.y, upper_lower.z, n))
-          - select(get(lower.x, upper.y, lower_lower.z, n))) * (1 - factor.x)
-        + (select(get(upper.x, upper.y, upper_lower.z, n))
-          - select(get(upper.x, upper.y, lower_lower.z, n)))
-        * factor.x) * factor.y) * (1 - factor.z)
-    + (((select(get(lower.x, lower.y, upper_upper.z, n))
-            - select(get(lower.x, lower.y, lower_upper.z, n))) * (1 - factor.x)
-          + (select(get(upper.x, lower.y, upper_upper.z, n))
-            - select(get(upper.x, lower.y, lower_upper.z, n)))
-          * factor.x) * (1 - factor.y)
-        + ((select(get(lower.x, upper.y, upper_upper.z, n))
-            - select(get(lower.x, upper.y, lower_upper.z, n)))
-          * (1 - factor.x)
-          + (select(get(upper.x, upper.y, upper_upper.z, n))
-            - select(get(upper.x, upper.y, lower_upper.z, n)))
-          * factor.x) * factor.y) * factor.z;
+  gradient.z = (((u[4] - u[24]) * omx + (u[5] - u[25]) * factor.x) * omy
+      + ((u[6] - u[26]) * omx + (u[7] - u[27]) * factor.x) * factor.y) * omz
+    + (((u[28] - u[0]) * omx + (u[29] - u[1]) * factor.x) * omy
+      + ((u[30] - u[2]) * omx + (u[31] - u[3]) * factor.x) * factor.y) * factor.z;
 
   return gradient
     * make_float3(dim_ / size_, dim_ / size_, dim_ / size_)
@@ -929,7 +974,7 @@ class ray_iterator {
       child_ = NULL;
       scale_exp2_ = 0.5f;
       scale_ = CAST_STACK_DEPTH-1;
-      min_scale_ = CAST_STACK_DEPTH - log2(m.size_/Octree<T>::blockSide);
+      min_scale_ = CAST_STACK_DEPTH - (m.max_level_ - log2_const(Octree<T>::blockSide));
       static const float epsilon = exp2f(-log2(map_.size_));
       voxelSize_ = map_.dim_/map_.size_;
       state_ = INIT; 

@@ -46,25 +46,32 @@ inline void gather_local(const VoxelBlock<FieldType>* block, const int3 base,
     FieldSelector select, float points[8]) {
 
   if(!block) {
-    points[0] = select(VoxelBlock<FieldType>::empty());
-    points[1] = select(VoxelBlock<FieldType>::empty());
-    points[2] = select(VoxelBlock<FieldType>::empty());
-    points[3] = select(VoxelBlock<FieldType>::empty());
-    points[4] = select(VoxelBlock<FieldType>::empty());
-    points[5] = select(VoxelBlock<FieldType>::empty());
-    points[6] = select(VoxelBlock<FieldType>::empty());
-    points[7] = select(VoxelBlock<FieldType>::empty());
+    const float empty_val = select(VoxelBlock<FieldType>::empty());
+    points[0] = empty_val;
+    points[1] = empty_val;
+    points[2] = empty_val;
+    points[3] = empty_val;
+    points[4] = empty_val;
+    points[5] = empty_val;
+    points[6] = empty_val;
+    points[7] = empty_val;
     return;
   }
 
-  points[0] = select(block->data(base + interp_offsets[0]));
-  points[1] = select(block->data(base + interp_offsets[1]));
-  points[2] = select(block->data(base + interp_offsets[2]));
-  points[3] = select(block->data(base + interp_offsets[3]));
-  points[4] = select(block->data(base + interp_offsets[4]));
-  points[5] = select(block->data(base + interp_offsets[5]));
-  points[6] = select(block->data(base + interp_offsets[6]));
-  points[7] = select(block->data(base + interp_offsets[7]));
+  constexpr int side = static_cast<int>(VoxelBlock<FieldType>::side);
+  constexpr int sideSq = static_cast<int>(VoxelBlock<FieldType>::sideSq);
+  const int3 off = base - block->coordinates();
+  const int idx = off.x + off.y * side + off.z * sideSq;
+  const typename VoxelBlock<FieldType>::stored_type* raw = block->getBlockRawPtr();
+
+  points[0] = select(block->translate(raw[idx]));
+  points[1] = select(block->translate(raw[idx + 1]));
+  points[2] = select(block->translate(raw[idx + side]));
+  points[3] = select(block->translate(raw[idx + side + 1]));
+  points[4] = select(block->translate(raw[idx + sideSq]));
+  points[5] = select(block->translate(raw[idx + sideSq + 1]));
+  points[6] = select(block->translate(raw[idx + sideSq + side]));
+  points[7] = select(block->translate(raw[idx + sideSq + side + 1]));
   return;
 }
 
@@ -73,17 +80,28 @@ inline void gather_4(const VoxelBlock<FieldType>* block, const int3 base,
     FieldSelector select, const unsigned int offsets[4], float points[8]) {
 
   if(!block) {
-    points[offsets[0]] = select(VoxelBlock<FieldType>::empty());
-    points[offsets[1]] = select(VoxelBlock<FieldType>::empty());
-    points[offsets[2]] = select(VoxelBlock<FieldType>::empty());
-    points[offsets[3]] = select(VoxelBlock<FieldType>::empty());
+    const float empty_val = select(VoxelBlock<FieldType>::empty());
+    points[offsets[0]] = empty_val;
+    points[offsets[1]] = empty_val;
+    points[offsets[2]] = empty_val;
+    points[offsets[3]] = empty_val;
     return;
   }
 
-  points[offsets[0]] = select(block->data(base + interp_offsets[offsets[0]]));
-  points[offsets[1]] = select(block->data(base + interp_offsets[offsets[1]]));
-  points[offsets[2]] = select(block->data(base + interp_offsets[offsets[2]]));
-  points[offsets[3]] = select(block->data(base + interp_offsets[offsets[3]]));
+  constexpr int side = static_cast<int>(VoxelBlock<FieldType>::side);
+  constexpr int sideSq = static_cast<int>(VoxelBlock<FieldType>::sideSq);
+  const int3 off = base - block->coordinates();
+  const typename VoxelBlock<FieldType>::stored_type* raw = block->getBlockRawPtr();
+  const int base_idx = off.x + off.y * side + off.z * sideSq;
+  constexpr int linear_offsets[8] = {
+    0, 1, side, side + 1,
+    sideSq, sideSq + 1, sideSq + side, sideSq + side + 1
+  };
+
+  points[offsets[0]] = select(block->translate(raw[base_idx + linear_offsets[offsets[0]]]));
+  points[offsets[1]] = select(block->translate(raw[base_idx + linear_offsets[offsets[1]]]));
+  points[offsets[2]] = select(block->translate(raw[base_idx + linear_offsets[offsets[2]]]));
+  points[offsets[3]] = select(block->translate(raw[base_idx + linear_offsets[offsets[3]]]));
   return;
 }
 
@@ -92,30 +110,54 @@ inline void gather_2(const VoxelBlock<FieldType>* block, const int3 base,
     FieldSelector select, const unsigned int offsets[2], float points[8]) {
 
   if(!block) {
-    points[offsets[0]] = select(VoxelBlock<FieldType>::empty());
-    points[offsets[1]] = select(VoxelBlock<FieldType>::empty());
+    const float empty_val = select(VoxelBlock<FieldType>::empty());
+    points[offsets[0]] = empty_val;
+    points[offsets[1]] = empty_val;
     return;
   }
 
-  points[offsets[0]] = select(block->data(base + interp_offsets[offsets[0]]));
-  points[offsets[1]] = select(block->data(base + interp_offsets[offsets[1]]));
+  constexpr int side = static_cast<int>(VoxelBlock<FieldType>::side);
+  constexpr int sideSq = static_cast<int>(VoxelBlock<FieldType>::sideSq);
+  const int3 off = base - block->coordinates();
+  const typename VoxelBlock<FieldType>::stored_type* raw = block->getBlockRawPtr();
+  const int base_idx = off.x + off.y * side + off.z * sideSq;
+  constexpr int linear_offsets[8] = {
+    0, 1, side, side + 1,
+    sideSq, sideSq + 1, sideSq + side, sideSq + side + 1
+  };
+
+  points[offsets[0]] = select(block->translate(raw[base_idx + linear_offsets[offsets[0]]]));
+  points[offsets[1]] = select(block->translate(raw[base_idx + linear_offsets[offsets[1]]]));
   return;
 }
 
 template <typename FieldType, template<typename FieldT> class MapIndex,
          class FieldSelector>
 inline void gather_points(const MapIndex<FieldType>& fetcher, const int3 base, 
-    FieldSelector select, float points[8]) {
+    FieldSelector select, float points[8],
+    const VoxelBlock<FieldType>* cached = NULL) {
  
   unsigned int blockSize =  VoxelBlock<FieldType>::side;
   unsigned int crossmask = ((base.x % blockSize == blockSize - 1) << 2) | 
                            ((base.y % blockSize == blockSize - 1) << 1) |
                            ((base.z % blockSize) == blockSize - 1);
 
+  auto fetch_base = [&]() -> const VoxelBlock<FieldType>* {
+    if (cached != NULL) {
+      const int3 bc = cached->coordinates();
+      if (static_cast<unsigned int>(base.x - bc.x) < blockSize &&
+          static_cast<unsigned int>(base.y - bc.y) < blockSize &&
+          static_cast<unsigned int>(base.z - bc.z) < blockSize) {
+        return cached;
+      }
+    }
+    return fetcher.fetch(base.x, base.y, base.z);
+  };
+
   switch(crossmask) {
     case 0: /* all local */
       {
-        VoxelBlock<FieldType> * block = fetcher.fetch(base.x, base.y, base.z);
+        const VoxelBlock<FieldType> * block = fetch_base();
         gather_local(block, base, select, points);
       }
       break;
@@ -123,7 +165,7 @@ inline void gather_points(const MapIndex<FieldType>& fetcher, const int3 base,
       {
         const unsigned int offs1[4] = {0, 1, 2, 3};
         const unsigned int offs2[4] = {4, 5, 6, 7};
-        VoxelBlock<FieldType> * block = fetcher.fetch(base.x, base.y, base.z);
+        const VoxelBlock<FieldType> * block = fetch_base();
         gather_4(block, base, select, offs1, points);
         const int3 base1 = base + interp_offsets[offs2[0]];
         block = fetcher.fetch(base1.x, base1.y, base1.z);
@@ -134,7 +176,7 @@ inline void gather_points(const MapIndex<FieldType>& fetcher, const int3 base,
       {
         const unsigned int offs1[4] = {0, 1, 4, 5};
         const unsigned int offs2[4] = {2, 3, 6, 7};
-        VoxelBlock<FieldType> * block = fetcher.fetch(base.x, base.y, base.z);
+        const VoxelBlock<FieldType> * block = fetch_base();
         gather_4(block, base, select, offs1, points);
         const int3 base1 = base + interp_offsets[offs2[0]];
         block = fetcher.fetch(base1.x, base1.y, base1.z);
@@ -150,7 +192,7 @@ inline void gather_points(const MapIndex<FieldType>& fetcher, const int3 base,
         const int3 base2 = base + interp_offsets[offs2[0]];
         const int3 base3 = base + interp_offsets[offs3[0]];
         const int3 base4 = base + interp_offsets[offs4[0]];
-        VoxelBlock<FieldType> * block = fetcher.fetch(base.x, base.y, base.z);
+        const VoxelBlock<FieldType> * block = fetch_base();
         gather_2(block, base, select, offs1, points);
         block = fetcher.fetch(base2.x, base2.y, base2.z);
         gather_2(block, base, select, offs2, points);
@@ -164,7 +206,7 @@ inline void gather_points(const MapIndex<FieldType>& fetcher, const int3 base,
       {
         const unsigned int offs1[4] = {0, 2, 4, 6};
         const unsigned int offs2[4] = {1, 3, 5, 7};
-        VoxelBlock<FieldType> * block = fetcher.fetch(base.x, base.y, base.z);
+        const VoxelBlock<FieldType> * block = fetch_base();
         gather_4(block, base, select, offs1, points);
         const int3 base1 = base + interp_offsets[offs2[0]];
         block = fetcher.fetch(base1.x, base1.y, base1.z);
@@ -180,7 +222,7 @@ inline void gather_points(const MapIndex<FieldType>& fetcher, const int3 base,
         const int3 base2 = base + interp_offsets[offs2[0]];
         const int3 base3 = base + interp_offsets[offs3[0]];
         const int3 base4 = base + interp_offsets[offs4[0]];
-        VoxelBlock<FieldType> * block = fetcher.fetch(base.x, base.y, base.z);
+        const VoxelBlock<FieldType> * block = fetch_base();
         gather_2(block, base, select, offs1, points);
         block = fetcher.fetch(base2.x, base2.y, base2.z);
         gather_2(block, base, select, offs2, points);
@@ -199,7 +241,7 @@ inline void gather_points(const MapIndex<FieldType>& fetcher, const int3 base,
         const int3 base2 = base + interp_offsets[offs2[0]];
         const int3 base3 = base + interp_offsets[offs3[0]];
         const int3 base4 = base + interp_offsets[offs4[0]];
-        VoxelBlock<FieldType> * block = fetcher.fetch(base.x, base.y, base.z);
+        const VoxelBlock<FieldType> * block = fetch_base();
         gather_2(block, base, select, offs1, points);
         block = fetcher.fetch(base2.x, base2.y, base2.z);
         gather_2(block, base, select, offs2, points);
